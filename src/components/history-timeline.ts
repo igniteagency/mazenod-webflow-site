@@ -36,7 +36,6 @@ type SwiperInstance = {
   activeIndex: number;
   realIndex: number;
   slideTo: (index: number, speed?: number, runCallbacks?: boolean) => void;
-  slideToLoop?: (index: number, speed?: number) => void;
   on: (eventName: string, callback: () => void) => void;
   update: () => void;
 };
@@ -143,11 +142,6 @@ class HistoryTimeline {
       const index = Number(navSlide.dataset.historyIndex);
       if (!Number.isInteger(index)) return;
 
-      if (this.mainSwiper?.slideToLoop) {
-        this.mainSwiper.slideToLoop(index, this.speed);
-        return;
-      }
-
       this.mainSwiper?.slideTo(index, this.speed);
     };
 
@@ -206,14 +200,13 @@ class HistoryTimeline {
     const navNextButtonEl = this.section.querySelector<HTMLElement>(NAV_NEXT_BUTTON_SELECTOR);
 
     this.navSwiper = new Swiper(navSwiperEl, {
-      loop: true,
+      loop: false,
       slidesPerView: 'auto',
       centeredSlides: false,
       slideToClickedSlide: false,
       spaceBetween: 0,
       speed: this.speed,
       watchSlidesProgress: true,
-      slideActiveClass: ACTIVE_CLASS,
       slidePrevClass: PREVIOUS_CLASS,
       slideNextClass: NEXT_CLASS,
       a11y: {
@@ -222,7 +215,7 @@ class HistoryTimeline {
     }) as SwiperInstance;
 
     this.mainSwiper = new Swiper(mainSwiperEl, {
-      loop: true,
+      loop: false,
       speed: this.speed,
       spaceBetween: 0,
       slidesPerView: 1,
@@ -243,21 +236,32 @@ class HistoryTimeline {
     }) as SwiperInstance;
 
     this.mainSwiper.on('slideChange', () => this.syncToSlide(this.mainSwiper?.realIndex || 0));
-    this.navSwiper.on('slideChange', () => this.syncMainToNav());
+
+    // The rail can change its visible index when it resizes or follows a selected year.
+    const rail = this.navSwiper;
+    let dragStartIndex: number | null = null;
+    rail.on('sliderFirstMove', () => {
+      dragStartIndex = rail.realIndex;
+    });
+    rail.on('touchEnd', () => {
+      const previousIndex = dragStartIndex;
+      dragStartIndex = null;
+      if (previousIndex === null) return;
+
+      // Swiper finishes snapping after it emits touchEnd.
+      window.requestAnimationFrame(() => {
+        if (rail.realIndex !== previousIndex) this.syncMainToNav();
+      });
+    });
   }
 
   private syncMainToNav() {
-    if (!this.navSwiper || !this.mainSwiper || !this.slides.length) return;
+    if (!this.navSwiper || !this.mainSwiper) return;
 
     const index = this.navSwiper.realIndex;
     this.updateNavState(index);
 
     if (this.mainSwiper.realIndex === index) return;
-
-    if (this.mainSwiper.slideToLoop) {
-      this.mainSwiper.slideToLoop(index, this.speed);
-      return;
-    }
 
     this.mainSwiper.slideTo(index, this.speed);
   }
@@ -271,11 +275,6 @@ class HistoryTimeline {
 
   private syncNavRail(index: number, speed: number) {
     if (!this.navSwiper || !this.slides.length) return;
-
-    if (this.navSwiper.slideToLoop) {
-      this.navSwiper.slideToLoop(index, speed);
-      return;
-    }
 
     this.navSwiper.slideTo(index, speed, false);
   }

@@ -141,8 +141,8 @@ The timeline script then:
 - smoothly expands and collapses longer paragraphs, with reduced-motion support;
 - changes the `.button_text` label between `Read more` and `Read less`;
 - adds `aria-expanded`, `aria-controls`, and an accessible label automatically;
-- runs both the main timeline and generated year rail as native Swiper loops so arrows,
-  clicking, dragging, and touch navigation can continue indefinitely in either direction.
+- runs the timeline and year rail as finite Swiper carousels, with the previous and next
+  controls disabled at the first and last entries respectively.
 
 Keep the rail sizing in Webflow. On `.history-timeline_nav-swiper`, use `width: 0`,
 `min-width: 0`, and `flex: 1 1 auto` so the rail fills only the space between the two fixed
