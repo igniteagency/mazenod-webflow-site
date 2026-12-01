@@ -9,6 +9,11 @@ const WEBFLOW_NAV_BUTTON_SELECTOR = '.w-nav-button';
 const WEBFLOW_NAV_MENU_SELECTOR = '.w-nav-menu';
 const WEBFLOW_OPEN_CLASS = 'w--open';
 const POPOVER_SELECTOR = '[popover]';
+const NAV_POPOVER_SELECTOR = '#nav-menu[popover]';
+const NAV_POPOVER_TRIGGER_SELECTOR = 'button[popovertarget="nav-menu"]';
+const NAV_POPOVER_GROUP_SELECTOR = 'details.nav-menu_link-group-tab_component';
+const NAV_POPOVER_SCROLL_SELECTOR = '.nav-menu_overflow-scroll';
+const TABBABLE_SELECTOR = 'a[href], button, input:not([type="hidden"]), summary, [tabindex]';
 
 const HIDE_THRESHOLD = 100;
 const TABLET_BREAKPOINT = 991;
@@ -108,6 +113,87 @@ function setBodyScrollLocked(shouldLock: boolean) {
   window.scrollTo(0, scrollY);
 }
 
+function initNavPopover(navbar: HTMLElement, popover: HTMLElement) {
+  const trigger = navbar.querySelector<HTMLButtonElement>(NAV_POPOVER_TRIGGER_SELECTOR);
+  if (!trigger) return;
+
+  const groups = Array.from(popover.querySelectorAll<HTMLDetailsElement>(NAV_POPOVER_GROUP_SELECTOR));
+  const initialDesktopGroup = groups.find((group) => group.open) ?? groups[0];
+  const scroller = popover.querySelector<HTMLElement>(NAV_POPOVER_SCROLL_SELECTOR);
+  const narrowViewport = window.matchMedia(`(max-width: ${TABLET_BREAKPOINT}px)`);
+  const background: HTMLElement[] = [];
+  let wasOpen = false;
+
+  const setInitialGroup = () => {
+    if (narrowViewport.matches) {
+      groups.forEach((group) => (group.open = false));
+      if (scroller) scroller.scrollTop = 0;
+    } else if (initialDesktopGroup && !groups.some((group) => group.open)) {
+      initialDesktopGroup.open = true;
+    }
+  };
+
+  const keepFocusInNav = (event: KeyboardEvent) => {
+    if (event.key !== 'Tab' || event.defaultPrevented || !popover.matches(':popover-open')) return;
+
+    const stops = Array.from(navbar.querySelectorAll<HTMLElement>(TABBABLE_SELECTOR)).filter(
+      (element) => {
+        if (element.tabIndex < 0 && !element.matches('summary:not([tabindex])')) return false;
+        const collapsedGroup = element.closest('details:not([open])');
+        return (
+          !element.matches(':disabled') &&
+          !element.closest('[inert]') &&
+          (!collapsedGroup || element === collapsedGroup.querySelector('summary')) &&
+          element.getClientRects().length > 0 &&
+          getComputedStyle(element).visibility === 'visible'
+        );
+      }
+    );
+    const first = stops[0] ?? trigger;
+    const last = stops.at(-1) ?? trigger;
+    const active = document.activeElement;
+    if (navbar.contains(active) && active !== (event.shiftKey ? first : last)) return;
+
+    event.preventDefault();
+    (event.shiftKey ? last : first).focus();
+  };
+
+  const syncPopoverState = () => {
+    const isOpen = popover.matches(':popover-open');
+    trigger.setAttribute('aria-expanded', String(isOpen));
+    if (isOpen === wasOpen) return;
+    wasOpen = isOpen;
+
+    if (isOpen) {
+      // Keep the header controls available while making the covered page inert.
+      for (let branch = navbar; branch !== document.body && branch.parentElement; ) {
+        const parent = branch.parentElement;
+        for (const sibling of parent.children) {
+          if (sibling !== branch && sibling instanceof HTMLElement && !sibling.inert) {
+            sibling.inert = true;
+            background.push(sibling);
+          }
+        }
+        branch = parent;
+      }
+      document.addEventListener('keydown', keepFocusInNav);
+      if (!navbar.contains(document.activeElement)) trigger.focus({ preventScroll: true });
+    } else {
+      document.removeEventListener('keydown', keepFocusInNav);
+      background.splice(0).forEach((element) => (element.inert = false));
+      trigger.focus({ preventScroll: true });
+    }
+  };
+
+  setInitialGroup();
+  syncPopoverState();
+  narrowViewport.addEventListener('change', setInitialGroup);
+  popover.addEventListener('toggle', syncPopoverState);
+  popover.addEventListener('beforetoggle', (event) => {
+    if ((event as ToggleEvent).newState === 'open') setInitialGroup();
+  });
+}
+
 export function initNav() {
   const navbarWrapperEls = document.querySelectorAll<HTMLElement>(NAVBAR_WRAPPER_SELECTOR);
 
@@ -131,6 +217,8 @@ export function initNav() {
       navbarWrapperEl.querySelectorAll<HTMLElement>(NAV_MENU_ITEM_SELECTOR)
     );
     const popoverEls = Array.from(navbarWrapperEl.querySelectorAll<HTMLElement>(POPOVER_SELECTOR));
+    const navPopover = navbarWrapperEl.querySelector<HTMLElement>(NAV_POPOVER_SELECTOR);
+    if (navPopover) initNavPopover(navbarWrapperEl, navPopover);
 
     const isMenuOpen = () => {
       const navButtonEl = navbarWrapperEl.querySelector<HTMLElement>(WEBFLOW_NAV_BUTTON_SELECTOR);
